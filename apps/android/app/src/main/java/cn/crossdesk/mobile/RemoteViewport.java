@@ -1,145 +1,67 @@
 package cn.crossdesk.mobile;
 
-/** Geometry shared by the video Surface, cursor and remote pointer input. */
+/** Fits the remote frame and keeps the touch-only menu target outside it. */
 final class RemoteViewport {
-    private static final float MAXIMUM_SCALE = 10;
-    private static final float MINIMUM_VISIBLE_HEIGHT_FRACTION = .2f;
-    private int baseWidth, baseHeight, baseLeft, baseTop, containerWidth, containerHeight;
-    private boolean edgePanned;
-    private int keyboardInset;
-    private float pointerInset;
-    private float scale = 1, offsetX, offsetY;
-
-    void fit(int width, int height, int videoWidth, int videoHeight) {
-        if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) return;
-        containerWidth = width;
-        containerHeight = height;
-        double fitScale = Math.min((double) width / videoWidth, (double) height / videoHeight);
-        baseWidth = Math.max(1, (int) (videoWidth * fitScale));
-        baseHeight = Math.max(1, (int) (videoHeight * fitScale));
-        // Match the integer positioning of Gravity.CENTER, including odd margins.
-        baseLeft = (width - baseWidth) / 2;
-        baseTop = (height - baseHeight) / 2;
-        constrainOffset();
+    record Box(int left, int top, int width, int height) {
+        int right() { return left + width; }
+        int bottom() { return top + height; }
+        long area() { return (long) width * height; }
     }
 
-    int baseWidth() { return baseWidth; }
-    int baseHeight() { return baseHeight; }
-    float scale() { return scale; }
-    float offsetX() { return offsetX; }
-    float offsetY() { return offsetY; }
-    float width() { return baseWidth * scale; }
-    float height() { return baseHeight * scale; }
-    float left() { return baseLeft + baseWidth * (1 - scale) / 2 + offsetX; }
-    float top() { return baseTop + baseHeight * (1 - scale) / 2 + offsetY; }
-    boolean isZoomed() { return scale > 1.001f; }
+    private static final Box EMPTY = new Box(0, 0, 0, 0);
+    private Box video = EMPTY;
+    private Box menu = EMPTY;
+
+    void fit(int width, int height, int frameWidth, int frameHeight, int menuSize, int menuMargin) {
+        if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) {
+            video = menu = EMPTY;
+            return;
+        }
+
+        video = fitVideo(width, height, frameWidth, frameHeight);
+        menu = EMPTY;
+        int diameter = Math.min(menuSize, Math.min(width, height) - 1);
+        if (diameter <= 0) return;
+        int margin = Math.min(menuMargin, (Math.min(width, height) - diameter - 1) / 2);
+        int required = diameter + 2 * margin;
+
+        if (width - video.right() < required && height - video.bottom() < required) {
+            // Leave the smallest usable strip on the edge that costs less picture area.
+            Box right = fitVideo(width - required, height, frameWidth, frameHeight);
+            Box bottom = fitVideo(width, height - required, frameWidth, frameHeight);
+            video = right.area() >= bottom.area() ? right : bottom;
+        }
+        if (width - video.right() >= required) {
+            int left = video.right() + (width - video.right() - diameter) / 2;
+            menu = new Box(left, height - diameter - margin, diameter, diameter);
+        } else {
+            int top = video.bottom() + (height - video.bottom() - diameter) / 2;
+            menu = new Box(width - diameter - margin, top, diameter, diameter);
+        }
+    }
+
+    private static Box fitVideo(int width, int height, int frameWidth, int frameHeight) {
+        int fittedWidth = width;
+        int fittedHeight = height;
+        if ((long) width * frameHeight <= (long) height * frameWidth) {
+            fittedHeight = Math.max(1, (int) ((long) width * frameHeight / frameWidth));
+        } else {
+            fittedWidth = Math.max(1, (int) ((long) height * frameWidth / frameHeight));
+        }
+        return new Box((width - fittedWidth) / 2, (height - fittedHeight) / 2, fittedWidth, fittedHeight);
+    }
+
+    Box videoBounds() { return video; }
+    Box menuBounds() { return menu; }
+    int left() { return video.left(); }
+    int top() { return video.top(); }
+    int width() { return video.width(); }
+    int height() { return video.height(); }
 
     boolean contains(float x, float y) {
-        return baseWidth > 0 && baseHeight > 0 &&
-            x >= left() && x < left() + width() && y >= top() && y < top() + height();
+        return x >= video.left() && x < video.right() && y >= video.top() && y < video.bottom();
     }
 
-    float normalizedX(float x) { return clamp((x - left()) / Math.max(1, width()), 0, 1); }
-    float normalizedY(float y) { return clamp((y - top()) / Math.max(1, height()), 0, 1); }
-
-    void zoomBy(float factor, float focusX, float focusY) {
-        if (baseWidth == 0 || baseHeight == 0 || !Float.isFinite(factor) || factor <= 0) return;
-        float nextScale = clamp(scale * factor, 1, MAXIMUM_SCALE);
-        // Returning to fit must clear cursor-edge panning too, including a
-        // pinch that starts at 1x with an already shifted image.
-        if (nextScale == 1) { reset(); return; }
-        float ratio = nextScale / scale;
-        float focusFromCenterX = focusX - (baseLeft + baseWidth / 2f);
-        float focusFromCenterY = focusY - (baseTop + baseHeight / 2f);
-        offsetX = focusFromCenterX - (focusFromCenterX - offsetX) * ratio;
-        offsetY = focusFromCenterY - (focusFromCenterY - offsetY) * ratio;
-        scale = nextScale;
-        constrainOffset();
-    }
-
-    void panBy(float dx, float dy) {
-        offsetX += dx;
-        offsetY += dy;
-        constrainOffset();
-    }
-
-    boolean setKeyboardInset(int inset) {
-        if (keyboardInset == inset) return false;
-        keyboardInset = inset;
-        constrainOffset();
-        return true;
-    }
-
-    void panForPointer(float nextX, float nextY, float previousY, float dy, float inset) {
-        if (baseHeight == 0) return;
-        float overflowY = pointerOverflow(top() + previousY * height(), dy,
-            Math.max(0, top()), Math.min(containerHeight, top() + height()));
-        float panX = 0, panY = -overflowY;
-        int visibleHeight = Math.max(0, containerHeight - keyboardInset);
-        if (visibleHeight == 0) return;
-        if (isZoomed()) {
-            pointerInset = inset;
-            panX = followPointer(left() + nextX * width(), containerWidth, inset);
-        }
-        if (isZoomed() || keyboardInset > 0)
-            panY += followPointer(top() + nextY * height() + panY, visibleHeight, inset);
-        if (panX == 0 && panY == 0) return;
-        edgePanned = true;
-        panBy(panX, panY);
-    }
-
-    boolean panForAbsolutePointer(float x, float y, float inset) {
-        int visibleHeight = containerHeight - keyboardInset;
-        if (keyboardInset <= 0 || y < 0 || y >= visibleHeight || !contains(x, y)) return false;
-        // Reveal hidden content before mapping this surface position to the remote desktop.
-        float pan = clamp(followPointer(y, visibleHeight, inset),
-            Math.min(0, visibleHeight - top() - height()), Math.max(0, -top()));
-        if (pan == 0) return false;
-        edgePanned = true;
-        panBy(0, pan);
-        return true;
-    }
-
-    // Keep room for the cursor glyph when its hotspot reaches a screen edge.
-    private static float followPointer(float position, float length, float inset) {
-        float margin = Math.min(inset, length / 2);
-        return clamp(position, margin, length - margin) - position;
-    }
-
-    // Continuing outward at the vertical image edge can also pan the image at 1x.
-    private static float pointerOverflow(float position, float delta, float low, float high) {
-        if (delta > 0) return Math.min(delta, Math.max(0, position + delta - high));
-        if (delta < 0) return Math.max(delta, Math.min(0, position + delta - low));
-        return 0;
-    }
-
-    void finishGesture() {
-        // Ordinary pointer gestures at 1x retain edge panning. Only a zoom
-        // snapping back to its minimum restores the complete centered image.
-        if (scale > 1 && !isZoomed()) reset();
-    }
-
-    void reset() { scale = 1; offsetX = offsetY = 0; edgePanned = false; }
-
-    private void constrainOffset() {
-        float maximumX = baseWidth * (scale - 1) / 2;
-        if (edgePanned && isZoomed()) maximumX += pointerInset;
-        float minimumY = -baseHeight * (scale - 1) / 2;
-        float maximumY = -minimumY;
-        if (edgePanned) {
-            // Reserve 20% of the unobscured height regardless of zoom. If the
-            // whole image is shorter than that, keep its full height visible.
-            int availableHeight = Math.max(0, containerHeight - keyboardInset);
-            float visibleHeight = Math.min(height(), availableHeight * MINIMUM_VISIBLE_HEIGHT_FRACTION);
-            float centerY = baseTop + baseHeight / 2f;
-            minimumY = visibleHeight - centerY - height() / 2;
-            maximumY = availableHeight - visibleHeight - centerY + height() / 2;
-        }
-        offsetX = clamp(offsetX, -maximumX, maximumX);
-        offsetY = clamp(offsetY, minimumY, maximumY);
-    }
-
-    private static float clamp(float value, float minimum, float maximum) {
-        return Math.max(minimum, Math.min(maximum, value));
-    }
+    float normalizedX(float x) { return (x - video.left()) / video.width(); }
+    float normalizedY(float y) { return (y - video.top()) / video.height(); }
 }

@@ -4,10 +4,9 @@ import android.content.Context;
 import android.graphics.Color;
 import android.view.*;
 import android.widget.*;
-import java.util.function.IntConsumer;
 import static cn.crossdesk.mobile.MobileUi.*;
 
-/** Safe-area overlay: a draggable 54 dp orb, an adaptive menu and a docked keyboard. */
+/** Safe-area overlay with a touch-only button in the video margin. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class SessionControls extends FrameLayout {
     interface Actions {
@@ -21,15 +20,15 @@ final class SessionControls extends FrameLayout {
     }
     private final MobileUi ui;
     private final Actions actions;
+    private final PointerIcon controlsPointer;
     private final View orb;
     private final LinearLayout waiting;
     private View shield;
     private LinearLayout menu;
     private final RemoteKeyboard keyboard;
-    private final IntConsumer keyboardInsetChanged;
     private VirtualMouseBar mouseBar;
     private float mouseX = Float.NaN, mouseY = Float.NaN;
-    private boolean mouseVisible = true, pictureInPicture;
+    private boolean mouseVisible, pictureInPicture;
     private ScrollView menuScroll;
     private int menuColumns=3;
     private final ViewTreeObserver.OnGlobalLayoutListener legacyKeyboardLayout=this::legacyKeyboardLayout;
@@ -60,20 +59,47 @@ final class SessionControls extends FrameLayout {
     private TextView[] networkDetails;
     private boolean endpointsExpanded;
     private View encryptionLock,encryptionOpen;
-    private boolean muted,relative=true,orbPositioned,secureAttentionVisible;
-    SessionControls(Context context,MobileUi ui,IntConsumer keyboardInsetChanged,Actions actions){
+    private boolean muted,relative=true,secureAttentionVisible;
+    SessionControls(Context context,MobileUi ui,Actions actions){
         super(context);this.ui=ui;this.actions=actions;
-        this.keyboardInsetChanged = keyboardInsetChanged;
+        controlsPointer=PointerIcon.getSystemIcon(context,PointerIcon.TYPE_ARROW);
         keyboard=new RemoteKeyboard(context,ui,actions,()->{requestLayout();positionMouse();});
+        keyboard.setPointerIcon(controlsPointer);
         addView(keyboard,new LayoutParams(-1,ui.dp(44),Gravity.BOTTOM));
         // This container must remain transparent to remote touch outside its controls.
         waiting=ui.column();waiting.setMinimumWidth(ui.dp(200));waiting.setGravity(Gravity.CENTER);waiting.setPadding(ui.dp(20),ui.dp(20),ui.dp(20),ui.dp(20));waiting.setBackground(ui.background(0xB0202024,14));
+        waiting.setPointerIcon(controlsPointer);
         ProgressBar progress=new ProgressBar(context);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));waiting.addView(progress,ui.size(28,28));ui.gap(waiting,12);TextView message=ui.text(L10n.tr("等待远端画面…"),14,false);message.setTextColor(Color.WHITE);message.setGravity(Gravity.CENTER);waiting.addView(message);addView(waiting,new LayoutParams(-2,-2,Gravity.CENTER));
-        orb=ui.iconButton("display",L10n.tr("展开远程控制菜单"),()->{if(menu==null)openMenu("controls");else closeMenu();});
-        ImageView brand=new ImageView(context);brand.setImageResource(R.drawable.mobile_brand);brand.setScaleType(ImageView.ScaleType.CENTER_CROP);brand.setBackground(ui.background(Color.WHITE,23));brand.setClipToOutline(true);brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        ((FrameLayout)orb).removeAllViews();((FrameLayout)orb).addView(brand,new LayoutParams(ui.dp(46),ui.dp(46),Gravity.CENTER));
-        orb.setBackground(ui.background(0xFFF5F5F7,27));orb.setElevation(ui.dp(7));addView(orb,new LayoutParams(ui.dp(54),ui.dp(54)));
-        drag(orb,orb,()->{if(menu==null)openMenu("controls");else closeMenu();});
+        FrameLayout menuButton = new FrameLayout(context) {
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                return event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                        && !RemoteVideoView.isHardwareMouse(event)
+                        && super.dispatchTouchEvent(event);
+            }
+        };
+        orb = menuButton;
+        orb.setContentDescription(L10n.tr("展开远程控制菜单"));
+        orb.setOnClickListener(v -> {
+            if (menu == null) openMenu("controls");
+            else closeMenu();
+        });
+        orb.setFocusable(false);
+        orb.setVisibility(INVISIBLE);
+        orb.setBackground(ui.background(0xFFF5F5F7,24));
+        menuButton.addView(ui.icon("settings", INK), new LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
+        addView(orb,new LayoutParams(0,0,Gravity.TOP | Gravity.LEFT));
+    }
+    void placeMenuButton(RemoteViewport.Box bounds) {
+        LayoutParams params = (LayoutParams) orb.getLayoutParams();
+        if (params.width != bounds.width() || params.height != bounds.height()) {
+            params.width = bounds.width();
+            params.height = bounds.height();
+            orb.setLayoutParams(params);
+        }
+        orb.setTranslationX(bounds.left());
+        orb.setTranslationY(bounds.top());
+        orb.setVisibility(bounds.width() > 0 ? VISIBLE : INVISIBLE);
+        positionMenu();
     }
     void setRelative(boolean value){relative=value;if(menu!=null&&menuPage.equals("controls"))openMenu("controls");}
     void setHostPlatform(String platform){
@@ -85,9 +111,10 @@ final class SessionControls extends FrameLayout {
     }
     void attachMouseBar(FrameLayout safeArea, int controlsIndex, VirtualMouseBar bar) {
         mouseBar=bar;
+        bar.setPointerIcon(controlsPointer);
         // Keep the bar above the video for split touch, and below the orb and menu.
         safeArea.addView(bar,controlsIndex,new FrameLayout.LayoutParams(ui.dp(VirtualMouseBar.WIDTH_DP),ui.dp(VirtualMouseBar.HEIGHT_DP),Gravity.TOP|Gravity.LEFT));
-        drag(bar.dragHandle,bar,null);
+        dragMouseBar(bar);
         bar.setVisibility(GONE);
     }
     void cancelMouseInput(){if(mouseBar!=null)mouseBar.cancelInput();}
@@ -138,6 +165,7 @@ final class SessionControls extends FrameLayout {
                 return super.dispatchTouchEvent(event);
             }
         };
+        shield.setPointerIcon(controlsPointer);
         shield.setOnClickListener(v->closeMenu());addView(shield,new LayoutParams(-1,-1));
         menu=ui.column();menu.setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12));ui.card(menu,18);menu.setElevation(ui.dp(12));
         menu.setClickable(true);
@@ -316,10 +344,9 @@ final class SessionControls extends FrameLayout {
     void resetKeyboardContext(){keyboard.resetContext();}
     void keyboardInsets(int height,boolean visible,int navigation){keyboard.updateInsets(height,visible,navigation);}
     private void toggleKeyboard(){keyboard.bringToFront();keyboard.toggle();}
-    @android.annotation.SuppressLint("ClickableViewAccessibility") // Tap dispatches performClick; dragging is an additional action.
-    private void drag(View handle,View target,Runnable tap){
-        if (tap != null) handle.setOnClickListener(v -> tap.run());
-        handle.setOnTouchListener(new View.OnTouchListener() {
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // The handle repositions the virtual mouse.
+    private void dragMouseBar(VirtualMouseBar bar){
+        bar.dragHandle.setOnTouchListener(new View.OnTouchListener() {
             final int[] screen = new int[2], container = new int[2];
             float startX, startY, originX, originY;
             boolean moved;
@@ -328,10 +355,9 @@ final class SessionControls extends FrameLayout {
             @Override public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        if (target == orb) cancelMouseInput();
                         pointer = event.getPointerId(0);
                         startX = event.getRawX(); startY = event.getRawY();
-                        target.getLocationOnScreen(screen);
+                        bar.getLocationOnScreen(screen);
                         SessionControls.this.getLocationOnScreen(container);
                         originX = screen[0] - container[0]; originY = screen[1] - container[1];
                         moved = false;
@@ -342,20 +368,13 @@ final class SessionControls extends FrameLayout {
                         if (!moved && Math.hypot(dx, dy) <= ui.dp(4)) break;
                         moved = true;
                         int margin = ui.dp(8);
-                        float x = bound(originX + dx, margin, getWidth() - target.getWidth() - margin);
-                        float y = bound(originY + dy, margin, getHeight() - target.getHeight() - margin);
-                        if (target == orb) {
-                            if (menu != null) closeMenu();
-                            orb.setX(x); orb.setY(y);
-                        } else {
-                            mouseX = x; mouseY = y;
-                            positionMouse();
-                        }
+                        mouseX = bound(originX + dx, margin, getWidth() - bar.getWidth() - margin);
+                        mouseY = bound(originY + dy, margin, getHeight() - bar.getHeight() - margin);
+                        positionMouse();
                         break;
                     case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
                         if (event.getPointerId(event.getActionIndex()) == pointer) {
-                            if (!moved && tap != null) v.performClick();
                             pointer = -1;
                         }
                         break;
@@ -370,7 +389,6 @@ final class SessionControls extends FrameLayout {
     void constrainPanels(){
         cancelMouseInput();
         if(menu!=null&&menuPage.equals("controls")&&menuColumns!=controlColumns())openMenu("controls");
-        orb.setX(bound(orb.getX(),ui.dp(8),getWidth()-orb.getWidth()-ui.dp(8)));orb.setY(bound(orb.getY(),ui.dp(8),getHeight()-orb.getHeight()-ui.dp(8)));
         if(menu!=null||keyboard.isOpen())requestLayout();
         positionMouse();
     }
@@ -393,9 +411,6 @@ final class SessionControls extends FrameLayout {
     }
     @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
         super.onLayout(changed,left,top,right,bottom);
-        keyboardInsetChanged.accept(keyboard.isOpen() ? getHeight() - keyboard.getTop() : 0);
-        if(!orbPositioned){orb.setX(Math.max(ui.dp(12),getWidth()-ui.dp(66)));orb.setY(ui.dp(17));orbPositioned=true;}
-        orb.setX(bound(orb.getX(),ui.dp(8),getWidth()-orb.getWidth()-ui.dp(8)));orb.setY(bound(orb.getY(),ui.dp(8),getHeight()-orb.getHeight()-ui.dp(8)));
         // New/rebuilt menus have real dimensions now; position them in the same frame.
         positionMenu();
         positionMouse();

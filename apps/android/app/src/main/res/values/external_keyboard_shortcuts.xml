@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fixed_remote_view_description">Remote desktop. Tap to click, drag to move the pointer, hold to right-click, and swipe with two fingers to scroll.</string>
+    <string name="external_keyboard_shortcuts">CrossDesk external keyboard shortcuts</string>
+    <string name="external_keyboard_shortcuts_description">Enable this accessibility service to send external keyboard shortcuts to the remote computer while the remote session has focus. Alt+Tab, the Windows key, and Ctrl+Space then act on the remote computer when Android passes the keys to CrossDesk.</string>
+</resources>

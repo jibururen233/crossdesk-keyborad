@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fixed_remote_view_description">遠端桌面。輕觸點擊，拖動移動指標，長按右鍵，雙指上下滑動捲動。</string>
+    <string name="external_keyboard_shortcuts">CrossDesk 外接鍵盤快捷鍵</string>
+    <string name="external_keyboard_shortcuts_description">啟用此無障礙服務後，遠端視窗取得焦點時，CrossDesk 會將 Android 交由應用程式處理的外接鍵盤快捷鍵（如 Alt+Tab、Win 和 Ctrl+空白鍵）傳送到遠端電腦。</string>
+</resources>

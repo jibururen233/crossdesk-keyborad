@@ -3,6 +3,8 @@ package cn.crossdesk.mobile;
 import android.view.KeyEvent;
 
 final class KeyMap {
+    static final int CAPS_LOCK = 0x14;
+
     static int windowsCode(int code) {
         if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) return 0x41 + code - KeyEvent.KEYCODE_A;
         if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) return 0x30 + code - KeyEvent.KEYCODE_0;
@@ -17,6 +19,7 @@ final class KeyMap {
             case KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> 0x10;
             case KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> 0x11;
             case KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> 0x12;
+            case KeyEvent.KEYCODE_CAPS_LOCK -> CAPS_LOCK;
             case KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> 0x5B;
             case KeyEvent.KEYCODE_DPAD_LEFT -> 0x25;
             case KeyEvent.KEYCODE_DPAD_UP -> 0x26;
@@ -24,6 +27,7 @@ final class KeyMap {
             case KeyEvent.KEYCODE_DPAD_DOWN -> 0x28;
             case KeyEvent.KEYCODE_MOVE_HOME -> 0x24;
             case KeyEvent.KEYCODE_MOVE_END -> 0x23;
+            case KeyEvent.KEYCODE_SYSRQ -> 0x2C;
             case KeyEvent.KEYCODE_PAGE_UP -> 0x21;
             case KeyEvent.KEYCODE_PAGE_DOWN -> 0x22;
             case KeyEvent.KEYCODE_MINUS -> 0xBD;
