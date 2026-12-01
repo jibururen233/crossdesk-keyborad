@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fixed_remote_view_description">远程桌面。轻触点击，拖动移动指针，长按右键，双指上下滑动滚动。</string>
+    <string name="external_keyboard_shortcuts">CrossDesk 外接键盘快捷键</string>
+    <string name="external_keyboard_shortcuts_description">启用此无障碍服务后，远控窗口获得焦点时，CrossDesk 会将安卓交给应用处理的外接键盘快捷键（如 Alt+Tab、Win 和 Ctrl+空格）发送到远端电脑。</string>
+</resources>
